@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
 const btn=(label,go,ico='',cls='')=>`<button type="button" data-go="${esc(go)}" class="${cls}">${ico?icon(ico,17):''}${esc(label)}</button>`;
+const permBtn=(label,go,act,ico='',cls='')=>can(act)?btn(label,go,ico,cls):btn(label,'noPerm',ico,cls+' denied');
 const opts=(items,v)=>items.map(a=>`<option ${v===a?'selected':''}>${esc(a)}</option>`).join('');
 const select=(id,items,v)=>`<select id="${id}">${opts(items,v)}</select>`;
 const input=(id,v='',ph='',type='text')=>`<input id="${id}" type="${type}" value="${esc(v)}" placeholder="${esc(ph)}" maxlength="150">`;
@@ -10,10 +11,21 @@ const area=(id,v,ph='',rows=3)=>`<textarea id="${id}" rows="${rows}" placeholder
 const panel=(title,body,action='',cls='')=>`<section class="panel ${cls}"><div class="ph"><h2>${title}</h2>${action}</div>${body}</section>`;
 const heading=(name,actions='')=>`<div class="heading"><h1>${name}</h1><div class="actions">${actions}</div></div>`;
 const empty=(msg='暂无符合条件的记录')=>`<div class="empty">${icon('list',30)}${msg}</div>`;
-const dbKey='factory-cooperation-v1';
-let db,view='home',period='近 7 天',filters={},page=1,toastTimer;
+const dbKey='factory-cooperation-v1',sessionKey='factory-cooperation-session';
+let db,me=null,view='home',period='近 7 天',filters={},page=1,toastTimer;
 const nav={home:['工作台','board'],report:['异常上报','edit'],work:['协同处置','layers'],history:['历史记录','history'],stats:['统计分析','chart'],kb:['知识库','book'],settings:['系统设置','gear'],help:['使用帮助','help']};
-const actions={toggle:()=>document.body.classList.toggle('open'),close:()=>$('dialog').close()};
+// 写操作按角色分工；删除、系统设置对三个角色全部开放，身份由登录账号决定。
+const roleWrites={'班组长':['submit','update'],'上报员':['submit'],'处置员':['update']};
+const can=act=>!!roleWrites[me?.role]?.includes(act);
+const viewWrite={report:'submit',work:'update'};
+const viewLocked=k=>!!viewWrite[k]&&!can(viewWrite[k]);
+const defaultAccount=()=>({user:'admin',pass:'admin',name:'组长',role:'班组长',created:day()});
+function nextAccount(){
+ const prefix=day().replaceAll('-','');
+ let n=1;while(db.accounts.some(a=>a.user===prefix+n))n++;
+ return prefix+n;
+}
+const actions={toggle:()=>document.body.classList.toggle('open'),close:()=>$('dialog').close(),noPerm:()=>toast('当前角色无此权限')};
 function toast(message){
  $('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3600);
@@ -34,23 +46,49 @@ function save(patch){
 function boot(){
  try{const data=localStorage.getItem(dbKey);if(data)db=JSON.parse(data)}
  catch{alert('读取失败，请检查浏览器本地存储权限。')}
- if(!db){db={rows:sampleData(),threshold:60,user:'U-01',role:'班组长'};save({})}
+ if(!db)db={rows:sampleData(),threshold:60};
+ if(!Array.isArray(db.accounts)||!db.accounts.length)db.accounts=[defaultAccount()];
+ save({});
+ try{const u=sessionStorage.getItem(sessionKey);me=db.accounts.find(a=>a.user===u)||null}catch{}
  document.addEventListener('click',e=>{
   const t=e.target.closest('[data-go]');if(!t)return;
   const [a,...args]=t.dataset.go.split(':');
+  if(!me){if(a==='login')login();return}
   if(capture&&!['stopAudio','discardAudio','removeImage','toggle'].includes(a))return toast('请先停止或取消录音');
+  if(a==='submit'&&!can('submit'))return toast('当前角色无此权限');
+  if(a==='update'&&!can('update'))return toast('当前角色无此权限');
   if(nav[a])go(a);else if(actions[a])actions[a](...args);
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open')});
  render();setInterval(clock,1000);
 }
+function login(){
+ const u=$('loginUser').value.trim(),p=$('loginPass').value;
+ const acc=db.accounts.find(a=>a.user===u&&a.pass===p);
+ if(!acc){$('loginErr').textContent='账号或密码不正确';return}
+ me=acc;try{sessionStorage.setItem(sessionKey,acc.user)}catch{}
+ view='home';render();
+}
+function loginPage(){
+ $('top').innerHTML=`<div class="logo">${icon('factory',25)}</div>`;
+ $('side').innerHTML='';
+ $('main').innerHTML=`<div class="loginWrap"><div class="loginBanner"><div class="loginBrand">${icon('factory',46)}</div><h1>双钩公司工厂突发异常协同处置平台</h1><p>现场上报 · 协同处置 · 教学演示</p></div>
+ <div class="panel loginCard"><div class="ph"><h2>账号登录</h2></div><div class="pad stack">
+ <p class="muted">教学演示账号体系 · 初始组长账号 <b>admin</b> / <b>admin</b></p>
+ ${field('账号',input('loginUser','','请输入账号'))}${field('密码',input('loginPass','','请输入密码','password'))}
+ <div id="loginErr" class="red" role="alert"></div>
+ <div class="loginAction">${btn('登录','login','','primary loginBtn')}</div>
+ </div></div></div>`;
+ setTimeout(()=>$('loginUser')?.focus(),0);
+}
 function clock(){if($('clock'))$('clock').textContent=localDate().replaceAll('-','/')}
 const active=r=>r.status!=='已完成';
 function chromeUI(){
  const todo=db.rows.filter(active).length,urgent=db.rows.filter(r=>active(r)&&r.f.priority==='紧急').length;
- $('top').innerHTML=`<button class="bare mobile" data-go="toggle" aria-label="菜单">${icon('menu')}</button><div class="logo">${icon('factory',25)}</div><strong>工厂突发异常协同处置平台</strong><div class="spacer"></div><span id="clock"></span><button class="bare bell" data-go="alerts" aria-label="紧急异常">${icon('bell',21)}${urgent?'<i></i>':''}</button><button class="bare user" data-go="settings"><b>${esc(db.role[0])}</b><span>${esc(db.role)}</span>${icon('down',15)}</button>`;
+ $('top').innerHTML=`<button class="bare mobile" data-go="toggle" aria-label="菜单">${icon('menu')}</button><div class="logo">${icon('factory',25)}</div><strong>工厂突发异常协同处置平台</strong><div class="spacer"></div><span id="clock"></span><button class="bare bell" data-go="alerts" aria-label="紧急异常">${icon('bell',21)}${urgent?'<i></i>':''}</button><button class="bare user" data-go="settings"><b>${esc(me.name[0])}</b><span>${esc(me.name)} · ${esc(me.role)}</span>${icon('down',15)}</button><button class="bare logout" data-go="logout" title="退出登录">${icon('logout',17)}<span>退出登录</span></button>`;
  clock();
- const link=k=>`<button class="navLink ${view===k?'selected':''}" data-go="${k}">${icon(nav[k][1],19)}${nav[k][0]}${k==='work'&&todo?'<small>'+todo+'</small>':''}</button>`;
+ const link=k=>{const locked=viewLocked(k);
+  return `<button class="navLink ${view===k?'selected':''}${locked?' locked':''}" data-go="${k}">${icon(nav[k][1],19)}${nav[k][0]}${locked?'<small class="lock">受限</small>':k==='work'&&todo?'<small>'+todo+'</small>':''}</button>`;};
  $('side').innerHTML=`<div class="navGroup">业务管理</div>${['home','report','work','history'].map(link).join('')}<div class="navGroup">数据与知识</div>${link('stats')}${link('kb')}<div class="spacer"></div>${link('settings')}${link('help')}<div class="local"><i></i>本地演示模式</div>`;
 }
 function go(v,f={}){
@@ -59,8 +97,11 @@ function go(v,f={}){
  view=v;filters=f;page=1;render();window.scrollTo(0,0);
 }
 function render(){
+ document.body.classList.toggle('loginMode',!me);
+ if(!me){loginPage();return}
  chromeUI();
- $('main').innerHTML=({home:homePage,report:reportPage,history:recordsPage,stats:recordsPage,work:recordsPage,kb:knowledgePage,settings:settingsPage,help:helpPage})[view]();
+ const page=({home:homePage,report:reportPage,history:recordsPage,stats:recordsPage,work:recordsPage,kb:knowledgePage,settings:settingsPage,help:helpPage})[view]();
+ $('main').innerHTML=(viewLocked(view)?`<div class="lockTip">${icon('shield',16)} 当前身份「${esc(me.name)} · ${esc(me.role)}」在${nav[view][0]}仅供浏览，相关写操作已禁用。</div>`:'')+page;
  if(view==='report')bindForm();
  if($('period'))$('period').onchange=e=>{period=e.target.value;render()};
  if($('filters'))bindFilters();
@@ -120,13 +161,49 @@ function articles(q){
  return knowledge.filter(k=>Object.values(k).join(' ').toLowerCase().includes(q.trim().toLowerCase())).map(k=>panel(esc(k.title),'<div class="pad"><p>'+k.body+'</p><p>'+[k.category,k.zone,k.role].join(' · ')+'</p><small>'+k.terms+'　|　'+k.source+'　'+k.updated+'</small></div>','<b class="blue">'+k.id+'</b>')).join('')||empty('未找到匹配资料');
 }
 function settingsPage(){
- return heading('系统设置')+panel('上报与复核',`<div class="pad stack">${field('操作者代号',input('operator',db.user))}${field('演示角色',select('role',['班组长','上报员','处置员','评审员'],db.role))}${field('图片置信度阈值（30% – 90%）',`<input id="threshold" type="number" min="30" max="90" value="${db.threshold}">`)}<small>低于该阈值时建议人工复核。已保存记录沿用上报时的阈值。</small><div>${btn('保存设置','prefs','','primary')}</div></div>`)+panel('本地数据',`<div class="pad"><p>本浏览器共 ${db.rows.length} 条记录，含 ${db.rows.filter(r=>r.sample).length} 条演示记录。备份包含图片缩略图，请妥善保管。</p><div class="actions">${btn('备份 JSON','backup','download')}<label class="button">导入备份<input type="file" hidden accept=".json" id="restore"></label>${btn('清空演示数据','clearDemo','','red')}${btn('补入演示数据','addDemo')}</div></div>`);
+ const leader=me.role==='班组长';
+ const changePw=panel('账号安全',`<div class="pad stack"><p>当前账号 <b>${esc(me.user)}</b>　姓名 <b>${esc(me.name)}</b>　角色 <b>${esc(me.role)}</b></p>
+ <div class="grid2">${field('原密码',input('oldPw','','输入当前密码','password'))}${field('新密码',input('newPw','','至少 4 位','password'))}</div>
+ <div class="line">${btn('修改密码','changePw','','primary')}${btn('退出登录','logout','','red')}</div></div>`);
+ const members=leader?panel('成员管理',`<div class="pad stack"><small>组长可添加任意身份成员。账号按「年月日 + 当天添加序号」自动生成，初始密码 123456，成员登录后可在「账号安全」修改密码。</small>
+ <div class="grid2">${field('姓名',input('mName','','如：小李'))}${field('角色',select('mRole',Object.keys(roleWrites),'处置员'))}</div>
+ <div class="line"><small>将生成账号　<b class="blue">${nextAccount()}</b></small>${btn('添加成员','addMember','plus','primary')}</div>
+ <div class="scroll"><table><thead><tr><th>账号</th><th>姓名</th><th>角色</th><th>加入日期</th><th>操作</th></tr></thead><tbody>${db.accounts.map(a=>`<tr><td class="num">${esc(a.user)}</td><td>${esc(a.name)}${a.user===me.user?' <small>（当前）</small>':''}</td><td>${esc(a.role)}</td><td class="num">${esc(a.created)}</td><td>${a.user==='admin'?'<small>初始账号</small>':btn('重置密码','resetPw:'+esc(a.user),'','link')+btn('删除','delMember:'+esc(a.user),'','link red')}</td></tr>`).join('')}</tbody></table></div></div>`,'<span class="tag p1">组长权限</span>'):'';
+ return heading('系统设置')+changePw+members+panel('上报与复核',`<div class="pad stack">${field('图片置信度阈值（30% – 90%）',`<input id="threshold" type="number" min="30" max="90" value="${db.threshold}">`)}<small>低于该阈值时建议人工复核。已保存记录沿用上报时的阈值。</small><div>${btn('保存设置','prefs','','primary')}</div></div>`)+panel('本地数据',`<div class="pad"><p>本浏览器共 ${db.rows.length} 条记录，含 ${db.rows.filter(r=>r.sample).length} 条演示记录。备份包含图片缩略图，请妥善保管。</p><div class="actions">${btn('备份 JSON','backup','download')}<label class="button">导入备份<input type="file" hidden accept=".json" id="restore"></label>${btn('清空演示数据','clearDemo','','red')}${btn('补入演示数据','addDemo')}</div></div>`);
 }
-actions.prefs=()=>{
- const threshold=+$('threshold').value,user=$('operator').value.trim();
- if(!user||threshold<30||threshold>90)return toast('请填写代号和 30 至 90 之间的阈值');
- if(save({threshold,user,role:$('role').value})){render();toast('设置已保存')}
-};
+function pwOk(a,u,p){return a.user===u&&a.pass===p}
+Object.assign(actions,{
+ logout:()=>{me=null;try{sessionStorage.removeItem(sessionKey)}catch{};render()},
+ changePw:()=>{
+  const old=$('oldPw').value,p=$('newPw').value.trim();
+  if(!pwOk(me,me.user,old))return toast('原密码不正确');
+  if(p.length<4)return toast('新密码至少 4 位');
+  me.pass=p;save({});render();toast('密码已修改');
+ },
+ addMember:()=>{
+  const name=$('mName').value.trim(),role=$('mRole').value;
+  if(!name)return toast('请填写成员姓名');
+  const user=nextAccount();
+  db.accounts.push({user,pass:'123456',name,role,created:day().slice(0,10)});
+  save({});render();toast('已添加 '+name+'，账号 '+user+'，初始密码 123456');
+ },
+ resetPw:user=>confirmBox('重置密码','将账号 '+user+' 的密码重置为 123456？',()=>{
+  const a=db.accounts.find(x=>x.user===user);if(!a)return;
+  a.pass='123456';save({});$('dialog').close();toast('账号 '+user+' 密码已重置为 123456');
+ },'确认重置'),
+ delMember:user=>{
+  if(user==='admin')return toast('初始组长账号不可删除');
+  if(user===me.user)return toast('不能删除当前登录账号');
+  confirmBox('删除成员','确认删除账号 '+user+'？其已上报的记录会保留。',()=>{
+   db.accounts=db.accounts.filter(a=>a.user!==user);save({});$('dialog').close();render();toast('已删除账号 '+user);
+  },'确认删除');
+ },
+ prefs:()=>{
+  const threshold=+$('threshold').value;
+  if(threshold<30||threshold>90)return toast('请填写 30 至 90 之间的阈值');
+  if(save({threshold})){render();toast('设置已保存')}
+ }
+});
 actions.clearDemo=()=>confirmBox('清空演示数据','仅移除预置演示记录，保留你创建的异常单。',()=>{if(save({rows:db.rows.filter(r=>!r.sample)}))go('settings')});
 actions.addDemo=()=>{
  if(db.rows.some(r=>r.sample))return toast('已有演示数据，请先清空演示记录');

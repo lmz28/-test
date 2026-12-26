@@ -1,10 +1,14 @@
 'use strict';
 let form=null,audioUrl='',busy=false;
+// 百度云 access_token 与调用结果仅在本页内存使用，不写入 form、本地记录或备份。
+let baidu={token:'',apiKey:'',busy:false,result:null,error:'',draftBusy:false,draftResult:null,draftParsed:null,draftDegraded:false,draftError:''};
+// 双击打开（file://）时绝对指向本地代理，否则用同源相对路径。
+const apiUrl=p=>(location.protocol==='file:'?'http://127.0.0.1:8766':'')+p;
 const demoText='装配二区输送线A卡料，物料无法继续进入，已经影响后续工位。';
 const drafts={advice:'处置建议',notice:'班组通知',summary:'交接摘要'};
 function fresh(){
  if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl='';
- form={step:0,reporter:db.user,text:'',location:'',time:'',note:'',image:null,speech:null,threshold:db.threshold,query:'',route:null,assignee:'',status:'待处理',result:'',reviewed:false,reviewNote:''};
+ form={step:0,reporter:me.name,text:'',location:'',time:'',note:'',image:null,speech:null,threshold:db.threshold,query:'',route:null,assignee:'',status:'待处理',result:'',reviewed:false,reviewNote:''};
 }
 function reportPage(){
  if(!form)fresh();
@@ -13,7 +17,7 @@ function reportPage(){
  return heading('新建异常单',(!s?btn('载入案例','sample','book'):'')+btn('重新填写','restart','reset'))+
  `<div class="steps panel">${steps.map((n,i)=>`<button data-go="step:${i}" class="${i===s?'current':i<s?'done':''}" ${i>s?'disabled':''}><i>${i<s?icon('check',16):i+1}</i>${n}</button>`).join('')}</div>`+
  [entry,analysisPage,suggestPage,routePage][s]()+
- `<div class="flowFoot"><div class="muted">${icon('shield',16)} 教学演示 · 不连接生产设备</div><div class="actions">${s?btn('上一步','prev','back'):''}${btn(['确认描述并分析','检索依据并生成建议','确认版本并规划路线','提交前预览'][s],'forward','','primary')}</div></div>`;
+ `<div class="flowFoot"><div class="muted">${icon('shield',16)} 教学演示 · 不连接生产设备</div><div class="actions">${s?btn('上一步','prev','back'):''}${permBtn(['确认描述并分析','检索依据并生成建议','确认版本并规划路线','提交前预览'][s],'forward','submit','','primary')}</div></div>`;
 }
 function entry(){
  const d=form;
@@ -25,7 +29,59 @@ function entry(){
  <label class="drop">${d.image?`<img src="${d.image.src}" alt="现场图片预览">点击更换图片`:`${icon('image',38)}<b>点击上传现场图片</b><small>JPG、PNG、WebP · 10 MB 以内</small>`}<input type="file" id="photo" hidden accept="image/jpeg,image/png,image/webp"></label>
  ${d.image?`<div class="line"><small>${esc(d.image.filename)} · ${d.image.info}</small>${btn('移除','removeImage','','link')}</div>`:'<p class="muted">未上传图片，可仅凭文字继续。</p>'}
  <label class="line">复核阈值 <input type="range" id="score" min="30" max="90" value="${d.threshold}"><strong id="scoreVal">${d.threshold}%</strong></label>
- <div id="vision">${vision()}</div></div>`,'<span class="tag p1">模拟识别</span>')}</div>`;
+ <div id="vision">${vision()}</div>
+ ${baiduBox()}</div>`,'<span class="tag p1">模拟识别</span>')}</div>`;
+}
+function baiduBox(){
+ const b=baidu;
+ const out=b.error?`<div class="warning">${esc(b.error)}</div>`:b.result?`<div class="hint"><b>百度云识别结果</b>${b.result.map(k=>`<div class="bar"><span>${esc(k.keyword)}</span><meter min="0" max="100" value="${Math.round(k.score)}"></meter>${Math.round(k.score)}%</div>`).join('')}<small>可点「应用识别结果」替换上方模拟判定，仍以人工判定为准。</small></div>`:'<small>可选：填写百度云 access_token（由 AK / SK 换取，有效期 30 天）后，用真实图像识别替代按文件名模拟分类。令牌仅在本页内存使用，不写入记录或备份。</small>';
+ return `<div class="baiduBox"><div class="line"><b>百度云 AI 识别</b><span class="tag p1">可选 · 需联网</span></div>
+ ${field('access_token',input('baiduToken',b.token,'粘贴百度云 access_token'))}
+ <div class="line"><button type="button" data-go="baiduDetect" class="primary" ${b.busy?'disabled':''}>${b.busy?'识别中…':'调用百度云 API'}</button>${b.result?btn('应用识别结果','baiduApply','','link'):''}</div>
+ <div id="baiduOut">${out}</div></div>`;
+}
+async function baiduDetect(){
+ if(baidu.busy)return;
+ syncForm();
+ baidu.token=$('baiduToken').value.trim();
+ baidu.error='';baidu.result=null;
+ if(!baidu.token){baidu.error='请填写百度云 access_token。';render();return}
+ if(!form.image){baidu.error='请先上传或选用一张现场图片。';render();return}
+ baidu.busy=true;render();
+ try{
+  let base64;
+  if(form.image.src.startsWith('data:image/'))base64=form.image.src.slice(form.image.src.indexOf(',')+1);
+  else{
+   const blob=await(await fetch(form.image.src)).blob();
+   base64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]);fr.onerror=rej;fr.readAsDataURL(blob)});
+  }
+  const r=await fetch(apiUrl('/api/baidu/vision'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:baidu.token,image:base64})});
+  const rj=await r.json();
+  if(rj.error_code===110||rj.error_code===111)throw Error('access_token 已失效或过期，请重新获取后填写');
+  if(!Array.isArray(rj.result)||!rj.result.length)throw Error(rj.error_msg||'百度云未返回识别结果');
+  baidu.result=rj.result.slice(0,3).map(k=>({keyword:k.keyword,score:Math.round(k.score<=1?k.score*100:k.score)}));
+  toast('百度云识别完成');
+ }catch(e){
+  baidu.error='调用失败：'+(e.message||'网络异常')+'。请确认已在 D:\\-test 运行 python server.py、token 有效且已开通通用物体识别。';
+ }finally{baidu.busy=false;render()}
+}
+const visionLine='画面识别：';
+function visionKeywords(text=''){
+ const line=(text||'').split('\n').find(l=>l.trim().startsWith(visionLine));
+ return line?line.trim().slice(visionLine.length).split(/[、,，]/).map(s=>s.trim()).filter(Boolean):[];
+}
+function baiduApply(){
+ if(!baidu.result||!form.image)return;
+ syncForm();
+ const top=baidu.result[0],conf=Math.round(top.score);
+ Object.assign(form.image,{mode:'百度云识别',label:top.keyword,confidence:conf,
+  candidates:baidu.result.map(k=>({label:k.keyword,score:Math.round(k.score)})),
+  threshold:form.image.threshold??form.threshold,low:conf<(form.image.threshold??form.threshold),correction:''});
+ // 把识别标签并入左边「最终确认文本」，可手动修改或删除；重复应用时先替换旧行。
+ const base=(form.text||'').split('\n').filter(l=>!l.trim().startsWith(visionLine)).join('\n').replace(/\s+$/,'');
+ const tags=baidu.result.map(k=>k.keyword).join('、');
+ form.text=base?base+'\n'+visionLine+tags:visionLine+tags;
+ render();toast('已应用识别结果并并入确认文本，仍需人工判定');
 }
 const demoPhotos=["01-加工中心停机.png","02-机械臂停机.png","03-输送线纸箱卡料.png","04-料斗瓶坯堵塞.png","05-液压站油管泄漏.png","06-仓库颗粒洒落.png","07-托盘占用通道.png","08-周转车占用通道.png","09-质检工件划痕.png","10-外包装破损.png"];
 const demoPath=name=>'现场测试图片/'+name;
@@ -76,6 +132,8 @@ function bindForm(){
   $('photo').onchange=uploadPicture;
   if($('sound'))$('sound').onchange=uploadSound;
  }
+ if($('baiduToken'))$('baiduToken').oninput=e=>baidu.token=e.target.value;
+ if($('baiduDraftKey'))$('baiduDraftKey').oninput=e=>baidu.apiKey=e.target.value;
  if($('priority'))$('priority').onchange=()=>{$('adjust').textContent=$('priority').value===form.raw.priority?'':'人工调整为'+$('priority').value};
  if($('confirmed'))for(const id of [...Object.keys(drafts),'assignee','query'])$(id).oninput=()=>{$('confirmed').checked=false};
  if($('start'))for(const k of ['start','end'])$(k).onchange=()=>changePath($('start').value,$('end').value,form.route?.blocks||baseBlocks);
@@ -86,6 +144,7 @@ function problem(id,msg){
 }
 function setStep(n){form.step=n;render();window.scrollTo(0,0)}
 function forward(){
+ if(!can('submit'))return toast('当前角色无此权限');
  if(busy)return toast('正在读取文件，请稍候');
  syncForm();const d=form;
  if(d.step===0){
@@ -115,12 +174,12 @@ function forward(){
  }else{
    if(!d.route||!d.route.end)return problem('end','请为异常位置指定地图终点');
    if(d.status==='已完成'&&!d.result)return problem('result','请填写处理结果');
-   modal('确认提交异常单',summaryBox(d)+`<p>处理状态　${esc(d.status)}　责任岗位　${esc(d.assignee||'待补充')}</p><p>建议路线　${point(d.route.start)} → ${point(d.route.end)} · ${d.route.status}</p><p class="warning">${safety} 仅保存至本机，不会发送消息。</p>`,btn('返回修改','close')+btn('确认保存','submit','','primary'));
+   modal('确认提交异常单',summaryBox(d)+`<p>处理状态　${esc(d.status)}　责任岗位　${esc(d.assignee||'待补充')}</p><p>建议路线　${point(d.route.start)} → ${point(d.route.end)} · ${d.route.status}</p><p class="warning">${safety} 仅保存至本机，不会发送消息。</p>`,btn('返回修改','close')+permBtn('确认保存','submit','submit','','primary'));
  }
 }
 function analysisPage(){
  const {raw,f,text,image,speech}=form;
- return panel('确认文本',`<div class="pad"><p>${esc(text)}</p><small>${speech?esc(speech.mode)+(speech.edited?' · 已人工校对修改':' · 未修改'):'文字输入'}　${image?'模拟识别 · '+image.label+' '+image.confidence+'% '+(image.low?'建议人工复核':'')+(image.correction?' · 人工判定 '+image.correction:''):'未上传图片'}</small></div>`)+
+ return panel('确认文本',`<div class="pad"><p>${esc(text)}</p><small>${speech?esc(speech.mode)+(speech.edited?' · 已人工校对修改':' · 未修改'):'文字输入'}　${image?(image.mode||'模拟识别')+' · '+image.label+' '+image.confidence+'% '+(image.low?'建议人工复核':'')+(image.correction?' · 人工判定 '+image.correction:''):'未上传图片'}</small></div>`)+
  panel('信息提取与分级',`<div class="pad stack"><div class="grid2">${Object.entries(keys).map(([k,label])=>field(label+(['symptom','location'].includes(k)?' *':''),input(k,f[k],'待补充'))).join('')}
  ${field('异常类别',select('category',categories,f.category))}${field('优先级',select('priority',priorities,f.priority))}</div>
  <div class="hint">系统分类　${raw.category}（${esc(raw.match)}）　建议优先级　${raw.priority} · ${esc(raw.reason)} <b id="adjust">${f.priority!==raw.priority?'人工调整为'+f.priority:''}</b></div>
@@ -135,11 +194,75 @@ function references(refs){
 }
 function suggestPage(){
  const d=form;
- return `<div class="grid2 split">${panel('知识依据',`<div class="pad stack"><div class="line">${input('query',d.query,'默认按类别、设备、位置匹配')}${btn('检索','retrieve','search')}</div><small>检索会重新生成草稿。清空关键词可恢复自动匹配。</small>${references(d.refs)}<div class="warning">教学资料，非正式规程。${safety}</div></div>`)}
- ${panel('协同处置草稿',`<div class="pad stack"><div class="line"><span class="tag p1">模板模式</span><small>未接入大模型 · 可直接编辑</small></div>
+ return `<div class="grid2 split draftSplit">${panel('知识依据',`<div class="pad stack"><div class="line">${input('query',d.query,'默认按类别、设备、位置匹配')}${btn('检索','retrieve','search')}</div><small>检索会重新生成草稿。清空关键词可恢复自动匹配。</small>${references(d.refs)}<div class="warning">教学资料，非正式规程。${safety}</div></div>`)}
+ ${panel('协同处置草稿',`<div class="pad stack"><div class="line"><span class="tag p1">模板模式</span><small>可直接编辑</small></div>
  ${Object.keys(drafts).map(k=>field(drafts[k],area(k,d.final[k],'',k==='advice'?9:4))).join('')}
  ${field('指派岗位 / 代号',input('assignee',d.assignee,'待补充'))}
- <label class="check"><input type="checkbox" id="confirmed" ${d.confirmed?'checked':''}>已核对建议、通知和交接摘要，确认保存本版本</label></div>`,btn('重新生成','retrieve','reset','link'))}</div>`;
+ <label class="check"><input type="checkbox" id="confirmed" ${d.confirmed?'checked':''}>已核对建议、通知和交接摘要，确认保存本版本</label>
+ ${baiduDraftBox()}</div>`,btn('重新生成','retrieve','reset','link'))}</div>`;
+}
+function baiduDraftBox(){
+ const b=baidu;
+ const out=b.draftError?`<div class="warning">${esc(b.draftError)}</div>`:b.draftResult&&b.draftDegraded?`<div class="warning"><b>已降级为纯文本</b><small>模型未返回三段结构，本次仅把生成内容填入「处置建议」，「班组通知」「交接摘要」未改动，请手动补充或重试。</small></div>`:b.draftResult?`<div class="hint"><b>百度云生成草稿</b><small>已同步到上方「处置建议 / 班组通知 / 交接摘要」，仍以人工核对为准。可点「重新应用」恢复生成内容。</small></div>`:'<small>可选：填写千帆 API Key（bce-v3/ALTAK-...），调用文心大模型按已确认信息一次生成处置建议、班组通知、交接摘要并填入上方三个文本。密钥仅在本页内存使用，不写入记录或备份。</small>';
+ return `<div class="baiduBox"><div class="line"><b>百度云大模型生成</b><span class="tag p1">可选 · 需联网</span></div>
+ ${field('千帆 API Key',input('baiduDraftKey',b.apiKey||'','粘贴 bce-v3/ALTAK-... 密钥'))}
+ <div class="line"><button type="button" data-go="baiduDraft" class="primary" ${b.draftBusy?'disabled':''}>${b.draftBusy?'生成中…':'调用百度云 API'}</button>${b.draftParsed?btn('重新应用','baiduDraftApply','','link'):''}</div>
+ <div id="baiduDraftOut">${out}</div></div>`;
+}
+async function baiduDraft(){
+ if(baidu.draftBusy)return;
+ syncForm();
+ baidu.apiKey=$('baiduDraftKey').value.trim();
+ baidu.draftError='';baidu.draftResult=null;baidu.draftParsed=null;baidu.draftDegraded=false;
+ if(!baidu.apiKey){baidu.draftError='请填写千帆 API Key。';render();return}
+ baidu.draftBusy=true;render();
+ const d=form;
+ const prompt='角色：工厂异常信息整理助手。任务：依据已确认事实，为同一异常生成三段协同处置文本。\n'+
+  '约束：只引用输入事实和命中依据，未知项标注「待确认」，不发布操作指令、不构成作业许可，每段结尾附安全提示「'+safety+'」。\n'+
+  '只输出一个 JSON 对象，不要输出任何其他文字或代码块标记，键固定为 advice、notice、summary：\n'+
+  'advice（处置建议：异常概述、建议优先级及理由、按依据逐条核查、建议通知岗位、依据编号、待确认项）\n'+
+  'notice（班组通知：通知岗位、优先级与异常概述、待确认项、参考依据）\n'+
+  'summary（交接摘要：时间、异常概述、分类与优先级、需与谁核对进展、待确认项、依据）\n'+
+  '输入事实：\n'+
+  '确认文本：'+d.text+'\n发生位置：'+d.f.location+'\n设备/对象：'+(d.f.asset||'待补充')+'\n异常现象：'+(d.f.symptom||'待补充')+'\n影响范围：'+(d.f.impact||'待确认')+'\n优先级：'+d.f.priority+'（'+d.f.reason+'）\n责任岗位：'+(d.assignee||'待确认')+'\n'+
+  '知识依据：'+(d.refs.length?d.refs.map(k=>k.id+' '+k.title+'：'+k.body).join('；'):'无');
+ try{
+  const r=await fetch(apiUrl('/api/baidu/llm'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey:baidu.apiKey,prompt})});
+  const rj=await r.json();
+  if(rj.error)throw Error(rj.error.message||'鉴权或模型调用失败');
+  if(!rj.result)throw Error(rj.error_msg||'百度云未返回生成内容');
+  baidu.draftResult=rj.result;
+  // 解析三段 JSON，容错代码块标记；字段值可为字符串或嵌套对象/数组
+  let parsed=null;
+  try{
+   const s=rj.result.replace(/^```(?:json)?\s*|\s*```$/gi,'').trim();
+   const m=s.match(/\{[\s\S]*\}/);
+   if(m){const o=JSON.parse(m[0]);if(o&&typeof o==='object')parsed=o}
+  }catch{}
+  baidu.draftParsed=parsed&&Object.keys(drafts).some(k=>parsed[k]&&(typeof parsed[k]==='string'||typeof parsed[k]==='object'))?parsed:null;
+  baidu.draftDegraded=!baidu.draftParsed;
+  baiduDraftApply();
+ }catch(e){
+  baidu.draftError='调用失败：'+(e.message||'网络异常')+'。请确认已在 D:\\-test 运行 python server.py、API Key 有效且已开通对应模型。';
+ }finally{baidu.draftBusy=false;render()}
+}
+function draftText(v){
+ if(typeof v==='string')return v.trim();
+ if(Array.isArray(v))return v.map(x=>typeof x==='object'?draftText(x):String(x??'').trim()).filter(Boolean).join('、');
+ if(v&&typeof v==='object')return Object.entries(v).map(([k,x])=>k+'：'+draftText(x)).filter(s=>!s.endsWith('：')).join('\n');
+ return '';
+}
+function baiduDraftApply(){
+ if(!baidu.draftResult)return;
+ if(baidu.draftParsed){
+  for(const k of Object.keys(drafts)){const t=draftText(baidu.draftParsed[k]);if(t)form.final[k]=t}
+  toast('已同步到处置建议、班组通知、交接摘要，请核对并重新确认');
+ }else{
+  form.final.advice=baidu.draftResult;
+  toast('模型未返回三段结构，仅填入处置建议，班组通知和交接摘要未改动，请手动补充或重试');
+ }
+ form.confirmed=false;
+ render();
 }
 function points(id,v){
  return `<select id="${id}">${!v?'<option value="">选择对应节点</option>':''}${[...new Set([...Object.values(zones),...cells])].map(c=>`<option value="${c}" ${c===v?'selected':''}>${point(c)}</option>`).join('')}</select>`;
@@ -196,6 +319,7 @@ function uploadSound(e){
 }
 Object.assign(actions,{
  forward,prev:()=>{syncForm();setStep(form.step-1)},step:n=>{syncForm();setStep(+n)},
+ baiduDetect,baiduApply,baiduDraft,baiduDraftApply,
  sample:()=>{syncForm();const load=()=>{$('dialog').close();fresh();Object.assign(form,{text:demoText,image:sampleImage(),time:localDate().slice(0,16).replace(' ','T'),speech:{filename:'教学样例',mode:'模拟转写',transcript:demoText}});render()};
  if(form.text||form.image||form.speech||form.location||form.note||form.time)confirmBox('载入案例','当前未提交内容将被替换。',load,'确认载入');else load()},
  restart:()=>confirmBox('重新填写','放弃当前未提交内容？',()=>{$('dialog').close();fresh();render()},'重新填写'),
@@ -208,7 +332,7 @@ Object.assign(actions,{
  const blocks=form.route?.blocks||baseBlocks;changePath(a,b,blocks.includes(c)?blocks.filter(v=>v!==c):[...blocks,c])},
  resetPath:()=>changePath($('start').value,$('end').value,baseBlocks.filter(c=>![$('start').value,$('end').value].includes(c))),
  submit:()=>{
-   const created=localDate(),row={...form,id:newId(),created,updated:created,log:[{at:created,by:db.user,status:form.status,assignee:form.assignee,result:form.result,reviewed:form.reviewed,note:form.reviewNote}]};
+   const created=localDate(),row={...form,id:newId(),created,updated:created,log:[{at:created,by:me.name,status:form.status,assignee:form.assignee,result:form.result,reviewed:form.reviewed,note:form.reviewNote}]};
    if(save({rows:[row,...db.rows]})){fresh();go('history');toast('已保存 '+row.id)}
  }
 });

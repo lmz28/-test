@@ -25,7 +25,8 @@ const paths={
  menu:'M3 5h18M3 12h18M3 19h18',reset:'M3 11a9 9 0 1 1 2 7M3 4v7h6',
  pin:'M12 22S4 15 4 10a8 8 0 1 1 16 0q0 5-8 12M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  shield:'m12 2 9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6',
- route:'M7 6h10q6 0 4 4t-5 2H8q-5 0-5 4t5 3h9M7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
+ route:'M7 6h10q6 0 4 4t-5 2H8q-5 0-5 4t5 3h9M7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ logout:'M9 21H5q-2 0-2-2V5q0-2 2-2h4M16 17l5-5-5-5M21 12H9'
 };
 function icon(n,size=18){
  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[n]}"/></svg>`;

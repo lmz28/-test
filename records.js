@@ -68,13 +68,14 @@ function detail(id){
  <label class="check"><input id="updateReview" type="checkbox" ${r.reviewed?'checked':''}>已人工复核</label>
  ${v?field('图片人工判定',select('updateLabel',['保留预测',...labels],v.correction||'保留预测')):''}
  ${field('复核意见',input('updateNote',r.reviewNote))}</div>`;
- modal(id,body,btn('删除','delete:'+id,'','red')+btn('关闭','close')+btn('保存更新','update:'+id,'','primary'));
+ modal(id,body,btn('删除','delete:'+id,'','red')+btn('关闭','close')+permBtn('保存更新','update:'+id,'update','','primary'));
+ if(!can('update'))$('dialog').querySelectorAll('.dialogBody input,.dialogBody select,.dialogBody textarea').forEach(el=>el.disabled=true);
 }
 function update(id){
  const r=db.rows.find(r=>r.id===id),status=$('updateState').value,result=$('updateResult').value.trim(),reviewed=$('updateReview').checked,reviewNote=$('updateNote').value.trim(),assignee=$('updateOwner').value.trim(),updated=localDate();
  if(status==='已完成'&&!result)return problem('updateResult','请填写处理结果');
  const image=r.image?{...r.image,correction:$('updateLabel').selectedIndex?$('updateLabel').value:''}:null;
- const next={...r,image,updated,status,result,reviewed,reviewNote,assignee,log:[...r.log,{at:updated,by:db.user,status,result,reviewed,note:reviewNote,assignee,correction:image?.correction}]};
+ const next={...r,image,updated,status,result,reviewed,reviewNote,assignee,log:[...r.log,{at:updated,by:me.name,status,result,reviewed,note:reviewNote,assignee,correction:image?.correction}]};
  if(save({rows:db.rows.map(x=>x.id===id?next:x)})){$('dialog').close();render();toast('已保存处理记录')}
 }
 function csvRow(r){

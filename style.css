@@ -8,6 +8,7 @@ button,.button,.actions,.line,.ph,.foot,header,.heading,.flowFoot,.check,.period
 button,.button{cursor:pointer;justify-content:center;white-space:nowrap;padding:8px 15px;font-weight:500;line-height:20px;transition:background .15s,color .15s,border-color .15s}
 button:hover,.button:hover{border-color:#9cbafb;color:var(--blue);background:#f5f9ff}
 button:disabled{cursor:default}
+.denied,.denied:hover{opacity:.55;cursor:not-allowed;background:#f2f5fa;color:#7c8ba0;border-color:#dbe3ef;box-shadow:none}
 button:focus-visible,.button:focus-within,input:focus,textarea:focus,select:focus,summary:focus-visible,.drop:focus-within{outline:3px solid #2767ed35;outline-offset:1px;border-color:var(--blue)}
 input,select,textarea{padding:9px 11px;width:100%;line-height:1.5}
 input::placeholder,textarea::placeholder{color:#8c9bb0}
@@ -50,7 +51,28 @@ aside{position:fixed;top:var(--top);left:0;width:var(--side);bottom:0;background
 .navGroup:not(:first-child){margin-top:10px;border-top:1px solid var(--line);padding-top:23px}
 .navLink{justify-content:flex-start;gap:13px;color:#475977;text-align:left;border-radius:8px;padding:13px 15px;font-size:14.5px}
 .navLink.selected{color:#1e61e9;background:#eaf1ff;font-weight:600}
+.navLink.locked{color:#98a5b8}
+.navLink.locked.selected{color:#7788a3;background:#f0f3f8}
 .navLink small{margin-left:auto;background:#eef3fc;color:#406797;font-size:12px;padding:0 7px;border-radius:6px}
+.navLink small.lock{background:#eceff4;color:#8b97a9;font-size:11px}
+.lockTip{display:flex;align-items:center;gap:9px;padding:11px 15px;border:1px solid #f2dfc0;background:#fff7e8;color:#99580c;border-radius:9px;font-size:13px}
+.lockTip .icon{flex:none}
+body.loginMode aside{display:none}
+body.loginMode main{margin-left:0;padding:0}
+.loginWrap{min-height:calc(100dvh - var(--top));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:34px 20px 60px;background:linear-gradient(155deg,#eaf2ff 0%,#f5f8ff 48%,#e9f1fd 100%)}
+.loginBanner{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:760px}
+.loginBrand{width:74px;height:74px;border-radius:18px;background:linear-gradient(140deg,#3982ff,#1556e8);color:white;display:grid;place-items:center;box-shadow:0 8px 22px #3367ef38;margin-bottom:4px}
+.loginBanner h1{font-size:clamp(22px,3vw,32px);letter-spacing:1px;color:#142846}
+.loginBanner p{color:var(--muted);font-size:14px;letter-spacing:3px}
+.loginCard{width:min(400px,100%);box-shadow:0 12px 40px #12213e18}
+.loginCard .pad{padding:26px}
+.loginCard h2{font-size:19px}
+.loginAction{width:100%;display:flex;justify-content:center;margin-top:6px}
+.loginBtn{min-width:46%;justify-content:center}
+#loginErr:not(:empty){font-size:13px}
+.user+.logout{color:#536580;padding:8px 12px;gap:7px}
+.user+.logout:hover{color:#cf3842;background:#fff2f3}
+@media(max-width:560px){.user+.logout span{display:none}}
 .local{border-top:1px solid var(--line);font-size:12px;color:var(--muted);padding:17px 16px 8px;margin:8px 0 0}
 .local i,.status i,.dot,.legendRow i{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
 .local i{background:#13b88d;box-shadow:0 0 0 4px #e6f8f3}
@@ -127,8 +149,10 @@ td .link+.link{margin-left:12px}
 .prose p{margin:8px 0}
 .prose h3:first-child{margin-top:0}
 .split{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start}
+.draftSplit{align-items:stretch}
+.draftSplit>.panel>.pad{flex:1}
 .mapSplit{grid-template-columns:minmax(0,1.8fr) minmax(275px,1fr);align-items:start}
-.reportGrid{grid-template-columns:1.22fr 1fr;align-items:start}
+.reportGrid{grid-template-columns:1.22fr 1fr;align-items:stretch}
 .steps{display:flex;align-items:center;padding:18px 3%;justify-content:space-between}
 .steps button{border:none;background:white;color:#78869e;position:relative;flex:1;padding:0}
 .steps button:not(:last-child):after{content:"";position:absolute;right:0;width:26%;transform:translateX(50%);height:1px;background:var(--line)}
@@ -136,6 +160,11 @@ td .link+.link{margin-left:12px}
 .steps i{font-style:normal;width:28px;height:28px;border-radius:100%;font-size:13px;background:#eef2f9}
 .steps .current i{background:var(--blue);color:white}
 .steps .done i{background:#eaf1ff}
+.reportGrid>.panel>.pad{flex:1}
+.reportGrid>.stack>.panel:last-child{flex:1}
+.baiduBox{border:1px solid #d5e2f7;background:#f8fbff;border-radius:10px;padding:15px;display:flex;flex-direction:column;gap:12px;margin-top:2px}
+.baiduBox .grid2{gap:12px}
+.baiduBox .hint .bar{margin-top:6px}
 .drop{border:1px dashed #adc4ed;background:#f6f9ff;cursor:pointer;display:grid;justify-items:center;padding:25px 16px;color:var(--blue);gap:10px;border-radius:10px}
 .drop:hover{background:#eef5ff}
 .drop img,.preview{max-height:205px;max-width:100%;object-fit:contain;border-radius:6px}

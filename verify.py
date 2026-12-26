@@ -26,6 +26,12 @@ with sync_playwright() as pw:
     def value(expr):
         return p.evaluate(expr)
 
+    # 登录（初始组长账号 admin / admin）
+    p.fill("#loginUser","admin")
+    p.fill("#loginPass","admin")
+    click("login")
+    assert value("me && me.user==='admin' && me.role==='班组长'")
+
     def shot(name):
         p.evaluate("window.scrollTo(0,0)")
         p.wait_for_function("!document.querySelector('#toast').classList.contains('show')",timeout=5000)
@@ -252,6 +258,49 @@ with sync_playwright() as pw:
     click("prefs")
     assert alerts and "保存失败" in alerts[0]
     print("PASS empty export and simulated save failure")
+    # 账号体系与角色权限回归
+    click("settings")
+    new_acc=value("nextAccount()")
+    p.fill("#mName","小李")
+    p.select_option("#mRole","处置员")
+    click("addMember")
+    assert value("db.accounts.at(-1).user")==new_acc
+    assert value("db.accounts.at(-1).pass")=="123456"
+    assert value("db.accounts.at(-1).role")=="处置员"
+    click("logout")
+    assert value("me===null && !!document.querySelector('#loginUser')")
+    p.fill("#loginUser",new_acc)
+    p.fill("#loginPass","123456")
+    click("login")
+    assert value("me.user")==new_acc and value("me.role")=="处置员"
+    assert value("!document.querySelector('#mName')")
+    assert value("can('update') && !can('submit')")
+    assert value("viewLocked('report') && !viewLocked('work')")
+    click("settings")
+    p.fill("#oldPw","123456")
+    p.fill("#newPw","newpass")
+    click("changePw")
+    assert value("me.pass")=="newpass"
+    click("logout")
+    p.fill("#loginUser",new_acc)
+    p.fill("#loginPass","wrong")
+    click("login")
+    assert "不正确" in p.inner_text("#loginErr")
+    p.fill("#loginPass","newpass")
+    click("login")
+    assert value("me.user")==new_acc
+    click("logout")
+    p.fill("#loginUser","admin")
+    p.fill("#loginPass","admin")
+    click("login")
+    click("settings")
+    click("resetPw:"+new_acc)
+    click("accept")
+    assert value("db.accounts.find(a=>a.user==='"+new_acc+"').pass")=="123456"
+    click("delMember:"+new_acc)
+    click("accept")
+    assert value("db.accounts.length")==1
+    print("PASS accounts, login, role permissions, password change/reset, member delete")
     assert not errors,errors
     print("PASS backup, invalid import, demo clearing, restore, NLP regressions")
     browser.close()
